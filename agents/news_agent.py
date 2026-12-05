@@ -1,24 +1,23 @@
 """新闻智能体：逐条分析已去敏的新闻标题。"""
 from model_client import ModelClient
 
-PROMPT = """As a stock trading news analyst, you are a helpful and accurate assistant. Your task is to analyze the relevance of news to the given stock, its sentiment polarity and importance, its impact on the stock price, and the duration of that impact."""
+PROMPT = """You are a stock news analyst. Assess the news about Company A using the supplied headline. Do not predict the stock's next-day price direction."""
 
-INSTRUCTION = """Please analyze the provided news about the given stock along the following five dimensions:
-1. Relevance to the given stock: Rate relevance from 0 to 10. A higher score indicates that the news is more relevant to the given stock.
-2. Sentiment polarity: Rate sentiment polarity from 0 to 10. A score closer to 0 indicates a stronger negative impact, while a score closer to 10 indicates a stronger positive impact.
-3. Importance of the news event: Rate its importance from 0 to 10. A higher score indicates a more important event.
-4. Impact on the stock price: Rate the degree of impact from 0 to 10. A higher score indicates a greater impact on the stock price.
-5. Duration of the news impact: Rate the duration from 0 to 10. A higher score indicates that the news may have an impact for a longer period.
+INSTRUCTION = """Evaluate the headline on five dimensions, each from 0 to 10:
+1. Relevance: How closely the event relates to Company A; 0 means unrelated and 10 means directly related.
+2. Impact direction: The event's potential implications for Company A; 0 means strongly negative, 5 means neutral or mixed, and 10 means strongly positive. This is not a next-day stock price prediction.
+3. Importance: How significant the event could be for Company A; higher means more important.
+4. Duration: How long the event's potential impact could last; higher means longer-lasting.
+5. Event certainty: How certain it is from the headline that the event has happened or will be completed; higher means more certain. Distinguish a completed event from an announced plan or an unconfirmed report. This score is not a statistical probability or a source-credibility rating.
 
-If you find the news difficult to analyze, avoid assigning zero to every dimension where possible. Instead, try to analyze the text and provide scores accordingly. Assign zero to every dimension only when analysis is truly impossible.
-After the scores, provide one or two concise sentences explaining the assessment using only information in the headline. Do not invent missing details or provide step-by-step reasoning. Use the following format.
+Use only the headline. Do not invent facts or infer missing details. If a dimension cannot be assessed from the headline, write N/A for that dimension and explain briefly; do not treat missing information as neutral. Provide one or two concise sentences explaining the scores. Do not give step-by-step reasoning or predict the stock price.
 
 Output format:
-Relevance: <score for relevance to the stock>
-Sentiment polarity: <score for sentiment polarity>
-Importance: <score for importance of the news event>
-Impact: <score for impact on the stock price>
-Duration: <score for duration of the news impact>
+Relevance: <0-10 or N/A>
+Impact direction: <0-10 or N/A>
+Importance: <0-10 or N/A>
+Duration: <0-10 or N/A>
+Event certainty: <0-10 or N/A>
 Reason: <one or two concise sentences>"""
 
 
@@ -40,6 +39,6 @@ def analyze(news, *, client: ModelClient, model: str):
         headline = item.get("text") if isinstance(item, dict) else item
         if not isinstance(headline, str) or not headline.strip():
             raise ValueError("新闻标题必须是非空文本。")
-        content = f"{INSTRUCTION}\n\n[Stock]: Company A\n[News]: {headline}\n[Publication time]: Previous day"
+        content = f"{INSTRUCTION}\n\n[Stock]: Company A\n[News]: {headline}\n[Publication time]: Before the prediction day"
         responses.append(client.complete(model=model, prompt=PROMPT, content=content))
     return responses[0] if single else responses
