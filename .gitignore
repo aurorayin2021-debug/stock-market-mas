@@ -4,12 +4,13 @@ venv/
 .env
 .env.*
 !.env.example
-data/
-outputs/
+/data/*
+!/data/README.md
+/outputs/
+/output_summary/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 test_*.py
 *_test.py
 tests/
-output_summary/

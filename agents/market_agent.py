@@ -1,14 +1,29 @@
 """Describe an anonymous market-index chart without forecasting stocks."""
 import base64
 
-PROMPT = "You are a market analyst. Describe the historical market-index behavior shown in the supplied chart as context for other analysts. Do not forecast an individual stock."
-INSTRUCTION = """Describe (1) the overall trend, (2) notable recent changes, and (3) the observations supporting your assessment. Use only the chart. If unclear, say so. Do not speculate about causes, news, policies, real dates, identities, or future price movements. Keep the report concise.
+PROMPT = """You are a market analyst.
 
-Output:
-Overall trend: <description>
-Recent movement: <description>
-Reason: <brief chart-based evidence>
-Limitations: <brief uncertainty if applicable>"""
+Your task is to analyze the provided market index chart and prepare
+a concise report for the manager. Base your analysis on the information
+visible in the chart."""
+
+INSTRUCTION = """Analyze the chart from the following aspects:
+
+1. Overall trend: Describe the general movement of the index over
+   the 20-trading-day window.
+
+2. Recent movement: Describe notable changes near the end of the chart
+   and how they relate to the earlier trend.
+
+3. Uncertainty: Identify observations that are unclear or may have
+   more than one interpretation.
+
+Explain the observations supporting your analysis.
+
+Output format:
+Overall trend:
+Recent movement:
+Uncertainty:"""
 
 def analyze(chart, *, client, model):
     if not isinstance(chart, bytes) or not chart.startswith(b"\x89PNG\r\n\x1a\n"):

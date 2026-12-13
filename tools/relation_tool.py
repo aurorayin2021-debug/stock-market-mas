@@ -1,10 +1,12 @@
 """基于本地收盘价准备匿名关联证据；调用者控制目标及预测日期。"""
 from __future__ import annotations
 import csv
+from importlib import import_module
 from datetime import date
 import math
 from pathlib import Path
-from skills.transfer_entropy.scripts.compute_relations import author_code_score, lagged_correlation
+# The Agent Skills directory name uses a hyphen.
+_calculation = import_module("skills.stock-relationship.scripts.transfer_entropy")
 
 # 提供给模型的工具说明；真实股票和日期由程序绑定，不作为工具参数暴露。
 TOOL = {"type": "function", "function": {
@@ -33,16 +35,16 @@ def _read_prices(path, *, prediction_date):
     return prices
 
 
-def run(price_dir, target, prediction_date, *, estimator="author_code",
+def run(price_dir, target, prediction_date, *, estimator="standard_te",
         history_start="2018-01-01", history_end="2020-12-31", lag=1, top_k=30):
     """返回 (匿名证据, 私有映射)；私有映射不得发送给 LLM。
 
-    股票池为目录内 CSV；联合历史窗口按 110 股票共同日期对齐。
+    股票池为目录内 CSV；按候选池共同历史交易日对齐。
     只处理目标日前价格，任何缺失或不足报错，不填充和越期。
-    关联指标复现作者代码中的联合熵差，不等同于标准转移熵。
+    关联指标为标准转移熵。
     """
-    if estimator != "author_code":
-        raise ValueError("关联指标仅支持作者代码版本 author_code。")
+    if estimator != "standard_te":
+        raise ValueError("关联指标仅支持标准转移熵 standard_te。")
     if lag != 1:
         raise ValueError("当前仅支持用户指定的一交易日滞后。")
     if not isinstance(top_k, int) or isinstance(top_k, bool) or top_k < 1:
@@ -77,8 +79,8 @@ def run(price_dir, target, prediction_date, *, estimator="author_code",
         if symbol == target:
             continue
         try:
-            score = author_code_score(returns[symbol], returns[target], lag=lag)
-            corr = lagged_correlation(returns[symbol], returns[target], lag=lag)
+            score = _calculation.standard_transfer_entropy(returns[symbol], returns[target], lag=lag)
+            corr = _calculation.lagged_correlation(returns[symbol], returns[target], lag=lag)
         except ValueError:
             continue
         candidates.append((symbol, score, corr))
@@ -93,16 +95,16 @@ def run(price_dir, target, prediction_date, *, estimator="author_code",
         private_mapping[alias] = symbol
         recent = (prices[symbol][latest] / prices[symbol][previous] - 1
                   if previous in prices[symbol] and latest in prices[symbol] else None)
-        peers.append({"stock": alias, "rank": rank, "author_code_score": score,
+        peers.append({"stock": alias, "rank": rank, "standard_transfer_entropy": score,
                       "lagged_correlation": corr, "lag_trading_days": lag,
                       "previous_trading_day_return": recent})
-    evidence = {"target": "Company A", "method": "author_code_joint_entropy_difference",
-                "note": "Author-code score is a difference of joint entropies, not standard transfer entropy; it does not indicate price direction or establish causality.",
+    evidence = {"target": "Company A", "method": "standard_transfer_entropy",
+                "note": "Standard transfer entropy measures information in the source past about target current returns beyond target past returns. It does not indicate price direction or establish causality.",
                 "related_stocks": peers}
     return evidence, private_mapping
 
 
-def get_relation_evidence(price_dir, target, prediction_date, *, estimator="author_code"):
+def get_relation_evidence(price_dir, target, prediction_date, *, estimator="standard_te"):
     """只向 LLM 返回匿名证据；可使用 run 在本地查看私有映射。"""
     evidence, _private_mapping = run(price_dir, target, prediction_date, estimator=estimator)
     return evidence

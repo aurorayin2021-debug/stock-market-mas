@@ -1,20 +1,40 @@
-"""Manager: synthesize the three analyst reports for next-day prediction."""
+"""Manager: synthesize analyst reports for next-day prediction."""
 from model_client import ModelClient, text_content
 
-PROMPT = """You are the manager of a stock analysis team. Your task is to synthesize the news, candlestick, and cross-stock relationship analysts' reports and predict whether Company A's closing price on the next trading day will rise or fall relative to the previous trading day's close."""
+PROMPT = """You are the manager of a stock analysis team.
 
-INSTRUCTION = """Consider the available results and reasons from all three analysts according to the meaning of each measure:
+Your task is to synthesize the available analyst reports and reflection,
+and predict whether Company A's closing price on the next trading day
+will rise or fall relative to the previous trading day's close."""
 
-1. News: Consider each news report's relevance, sentiment polarity, importance, impact magnitude, duration, and reason. A sentiment score near 0 indicates a negative impact and near 10 a positive impact; the other scores are not directional. An empty list means no news report was available, not a neutral signal.
-2. Candlestick: Consider the trend direction, duration, persistence, strength, distance to support, distance to resistance, and reason. A trend-direction score near 0 indicates a downward trend, near 5 an unclear trend, and near 10 an upward trend. The other scores describe different aspects and are not themselves directional.
-3. Relationships: Consider the complete relationship table and the analyst's reason, including the historical ranking and score, lagged correlations, and recent peer returns. The score is based on the author's entropy-difference calculation; it is not standard transfer entropy and does not itself indicate positive or negative price movement or causation. The sign of a lagged correlation describes historical linear association, which does not guarantee a future effect. Do not assume anonymized labels in different reports refer to the same company.
+INSTRUCTION = """Consider the information provided by the team:
 
-Use only the supplied reports. Do not guess identities, actual dates, missing information, future prices, or realized outcomes. Do not invent scores or numerical relationships. Consider agreement or disagreement across the evidence. If a report is unavailable, use the remaining information without treating missing information as neutral. If the available evidence is genuinely insufficient to support a judgment, output INSUFFICIENT; otherwise output UP or DOWN.
+1. News analyst: Consider the reported events, their relevance and
+   potential implications for Company A, and any uncertainties.
 
-Use the following format:
+2. Technical analyst: Consider the reported price trend, recent price
+   action, key price areas, volume observations, and uncertainties.
+
+3. Relationship analyst: Consider the relationship table and analysis,
+   including the historical transfer entropy rankings, lagged correlations,
+   and recent returns of related stocks.
+
+4. Market analyst: Consider the market index report as context for the
+   individual stock.
+
+5. Reflection analyst: Consider observations from previous completed
+   predictions as historical context.
+
+Synthesize the available information and explain the main basis for
+your judgment, including any relevant agreement, disagreement, or
+uncertainty across the reports.
+
+If the available evidence is insufficient to support a judgment,
+output INSUFFICIENT; otherwise output UP or DOWN.
+
+Output format:
 Prediction: <UP, DOWN, or INSUFFICIENT>
-Reason: <one or two concise sentences explaining the decision and any relevant disagreement>"""
-
+Reason: <concise explanation>"""
 
 def analyze(analyses, *, client: ModelClient, model: str) -> str:
     """Send the anonymized analyst reports and return the Manager's response."""

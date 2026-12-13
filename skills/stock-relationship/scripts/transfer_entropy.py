@@ -23,3 +23,15 @@ def standard_transfer_entropy(source, target, *, lag=1, bins=10):
     h_without_source = -np.sum(target_current_past * np.log2(target_current_past / target_past[None, :]))
     h_with_source = -np.sum(joint * np.log2(joint / source_past_target_past[None, :, :]))
     return float(h_without_source - h_with_source)
+
+
+def lagged_correlation(source, target, *, lag=1):
+    x, y = np.asarray(source, dtype=float), np.asarray(target, dtype=float)
+    if x.ndim != 1 or y.ndim != 1 or len(x) != len(y) or len(x) <= lag + 1:
+        raise ValueError("收益率长度不匹配或不足。")
+    a, b = x[:-lag], y[lag:]
+    if not np.isfinite(a).all() or not np.isfinite(b).all():
+        raise ValueError("收益率包含缺失或非有限值。")
+    if np.std(a) == 0 or np.std(b) == 0:
+        raise ValueError("常数序列无法计算相关系数。")
+    return float(np.corrcoef(a, b)[0, 1])

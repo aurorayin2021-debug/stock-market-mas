@@ -1,24 +1,34 @@
 """新闻智能体：逐条分析已去敏的新闻标题。"""
 from model_client import ModelClient
 
-PROMPT = """You are a stock news analyst. Assess the news about Company A using the supplied headline. Do not predict the stock's next-day price direction."""
+PROMPT = """You are a stock news analyst.
 
-INSTRUCTION = """Evaluate the headline on five dimensions, each from 0 to 10:
-1. Relevance: How closely the event relates to Company A; 0 means unrelated and 10 means directly related.
-2. Impact direction: The event's potential implications for Company A; 0 means strongly negative, 5 means neutral or mixed, and 10 means strongly positive. This is not a next-day stock price prediction.
-3. Importance: How significant the event could be for Company A; higher means more important.
-4. Duration: How long the event's potential impact could last; higher means longer-lasting.
-5. Event certainty: How certain it is from the headline that the event has happened or will be completed; higher means more certain. Distinguish a completed event from an announced plan or an unconfirmed report. This score is not a statistical probability or a source-credibility rating.
+Your task is to analyze a news headline related to Company A and
+prepare a concise report for the manager. Base your analysis on the
+information available in the headline."""
 
-Use only the headline. Do not invent facts or infer missing details. If a dimension cannot be assessed from the headline, write N/A for that dimension and explain briefly; do not treat missing information as neutral. Provide one or two concise sentences explaining the scores. Do not give step-by-step reasoning or predict the stock price.
+INSTRUCTION = """Analyze the headline from the following aspects:
+
+1. Event: Describe the event and its status, such as whether it has
+   occurred, is planned, or remains uncertain.
+
+2. Relevance: Explain how the event relates to Company A.
+
+3. Potential implications: Describe the possible implications for
+   Company A and explain the basis for your assessment.
+
+4. Timing and uncertainty: Describe any information about when the
+   event may occur or how long its effects may last, as well as
+   important uncertainties.
+
+If the headline does not provide enough information for an aspect,
+state that it is unclear.
 
 Output format:
-Relevance: <0-10 or N/A>
-Impact direction: <0-10 or N/A>
-Importance: <0-10 or N/A>
-Duration: <0-10 or N/A>
-Event certainty: <0-10 or N/A>
-Reason: <one or two concise sentences>"""
+Event:
+Relevance:
+Potential implications:
+Timing and uncertainty:"""
 
 
 def analyze(news, *, client: ModelClient, model: str):

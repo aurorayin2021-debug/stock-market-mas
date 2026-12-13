@@ -14,14 +14,19 @@ Use only the provided evidence. Do not invent details or guess the identities of
 The relationship table is provided separately by the tool; do not repeat or modify it. Use the following format for your explanation:
 Reason: <one or two concise sentences>"""
 
-SKILL_PATH = Path(__file__).resolve().parent.parent / "skills" / "transfer_entropy" / "SKILL.md"
+SKILL_PATH = Path(__file__).resolve().parent.parent / "skills" / "stock-relationship" / "SKILL.md"
+
+
+def _skill_instructions() -> str:
+    content = SKILL_PATH.read_text(encoding="utf-8")
+    return content.split("\n---\n", 1)[1].lstrip("\n")
 
 
 def analyze(relation_evidence, *, client: ModelClient, model: str) -> dict:
     """兼容已有匿名证据的直接解读入口；调用方负责先匿名化。"""
     if relation_evidence is None:
         raise ValueError("关联关系证据尚未提供。")
-    skill = SKILL_PATH.read_text(encoding="utf-8")
+    skill = _skill_instructions()
     summary = client.complete(model=model, prompt=PROMPT + "\n\n" + skill, content=INSTRUCTION + "\n\n[Stock]: Company A\n[Relationship evidence]: " + text_content(relation_evidence))
     return {"relations": relation_evidence, "analysis": summary}
 
@@ -29,16 +34,16 @@ def analyze(relation_evidence, *, client: ModelClient, model: str) -> dict:
 def analyze_with_tool(task, *, client: ModelClient, model: str) -> dict:
     """由模型发起工具调用；真实代码与日期只交给本地工具，不发给模型。
 
-    task 需含 price_root、stock、prediction_date；estimator 使用已确认的作者代码方法。
+    task 需含 price_root、stock、prediction_date；estimator 使用标准转移熵方法。
     """
     if not isinstance(task, dict):
         raise TypeError("关联分析需要本地任务配置。")
     required = ("price_root", "stock", "prediction_date", "estimator")
     if any(not task.get(key) for key in required):
         raise ValueError("关联分析缺少行情目录、股票、预测日或已确认的计算方式。")
-    if task["estimator"] != "author_code":
-        raise ValueError("关联计算仅支持作者代码版本 author_code。")
-    skill = SKILL_PATH.read_text(encoding="utf-8")
+    if task["estimator"] != "standard_te":
+        raise ValueError("关联计算仅支持标准转移熵 standard_te。")
+    skill = _skill_instructions()
     messages = [
         {"role": "system", "content": PROMPT + "\n\n" + skill},
         {"role": "user", "content": INSTRUCTION + "\n\n[Stock]: Company A\nUse the tool to retrieve relationship evidence."},

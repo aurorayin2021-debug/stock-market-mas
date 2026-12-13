@@ -2,8 +2,25 @@
 from __future__ import annotations
 import json
 import os
+from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
+
+
+def load_config(path):
+    """Read model settings from .env, with process environment taking priority."""
+    path = Path(path)
+    if not path.is_file():
+        return
+    keys = {"MODEL_BASE_URL", "MODEL_API_KEY", "MODEL_NAME"}
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        key, separator, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if separator and key in keys:
+            if len(value) >= 2 and value[0] in ("'", '"') and value[0] == value[-1]:
+                value = value[1:-1]
+            os.environ.setdefault(key, value)
 
 
 def text_content(value) -> str:
@@ -12,9 +29,12 @@ def text_content(value) -> str:
 
 
 class ModelClient:
-    def __init__(self, *, base_url: str, api_key: str, timeout: float = 60):
-        if not base_url or not api_key:
-            raise ValueError("需要配置 MODEL_BASE_URL 和 MODEL_API_KEY。")
+    def __init__(self, *, base_url: str, api_key: str = "", timeout: float = 60):
+        endpoint = urlsplit(base_url)
+        if endpoint.scheme not in ("http", "https") or not endpoint.hostname:
+            raise ValueError("MODEL_BASE_URL 必须是 HTTP 或 HTTPS 接口地址。")
+        if not api_key and endpoint.hostname not in ("127.0.0.1", "localhost", "::1"):
+            raise ValueError("非本机接口需要配置 MODEL_API_KEY。")
         self.base_url = base_url.rstrip("/")
         self._api_key = api_key
         self.timeout = timeout
@@ -32,10 +52,13 @@ class ModelClient:
             payload["tools"] = tools
         if tool_choice is not None:
             payload["tool_choice"] = tool_choice
+        headers = {"Content-Type": "application/json"}
+        if self._api_key:
+            headers["Authorization"] = "Bearer " + self._api_key
         request = Request(
             self.base_url + "/chat/completions",
             data=json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8"),
-            headers={"Authorization": "Bearer " + self._api_key, "Content-Type": "application/json"},
+            headers=headers,
             method="POST",
         )
         try:

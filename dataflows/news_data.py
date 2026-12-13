@@ -17,14 +17,30 @@ def load_news(news_root, stock, prediction_date, *, require_complete=True):
     root = Path(news_root)
     source = root / 'preprocessed' / stock / day.isoformat()
     masked = root / 'masked' / stock / day.isoformat()
+    excluded_path = root / 'excluded' / stock / day.isoformat()
     if not source.is_file():
         raise FileNotFoundError(f'找不到源新闻文件，无法区分无新闻和未下载：{source}')
 
     with source.open(encoding='utf-8-sig') as f:
         originals = [json.loads(line) if line.strip() else None for line in f]
     expected = {n for n, row in enumerate(originals, 1) if row is not None}
+    excluded = set()
+    if excluded_path.is_file():
+        with excluded_path.open(encoding='utf-8-sig') as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                if not isinstance(row, dict) or set(row) != {'source_line', 'created_at', 'reason'}:
+                    raise ValueError('排除记录格式无效。')
+                n = row['source_line']
+                if type(n) is not int or n not in expected or n in excluded:
+                    raise ValueError('排除记录的源行号无效或重复。')
+                if row['created_at'] != originals[n - 1].get('created_at') or row['reason'] != 'user_excluded_date_uncertainty':
+                    raise ValueError('排除记录与源新闻不一致。')
+                excluded.add(n)
     if not masked.is_file():
-        if expected:
+        if expected - excluded:
             raise FileNotFoundError(f'该日尚无已复核的去敏新闻：{masked}')
         return []
     with masked.open(encoding='utf-8-sig') as f:
@@ -45,8 +61,10 @@ def load_news(news_root, stock, prediction_date, *, require_complete=True):
         if not isinstance(row.get('text'), str) or not row['text'].strip():
             raise ValueError('去敏标题必须是非空文本。')
         seen.add(n)
-    if require_complete and seen != expected:
-        raise ValueError(f'{day} 的新闻去敏尚未完成：{len(seen)}/{len(expected)}。')
+    if seen & excluded:
+        raise ValueError('新闻不能同时被保留和排除。')
+    if require_complete and seen | excluded != expected:
+        raise ValueError(f'{day} 的新闻去敏尚未完成：{len(seen | excluded)}/{len(expected)}。')
     return [row['text'] for row in sorted(rows, key=lambda row: row['source_line'])]
 
 
