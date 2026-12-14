@@ -6,14 +6,23 @@ import math
 from pathlib import Path
 
 
-def read_window(price_file: str | Path, prediction_date: str | date, window: int = 20) -> list[dict]:
-    """Read the latest `window` observed trading rows strictly before prediction_date."""
+def read_window(
+    price_file: str | Path,
+    prediction_date: str | date,
+    window: int = 20,
+    *,
+    min_window: int | None = None,
+) -> list[dict]:
+    """Read up to `window` trading rows strictly before the prediction date."""
     if isinstance(prediction_date, str):
         prediction_date = date.fromisoformat(prediction_date)
     if not isinstance(prediction_date, date):
         raise TypeError("prediction_date must be an ISO date or datetime.date")
     if isinstance(window, bool) or not isinstance(window, int) or window < 1:
         raise ValueError("window must be a positive integer")
+    minimum = window if min_window is None else min_window
+    if isinstance(minimum, bool) or not isinstance(minimum, int) or not 1 <= minimum <= window:
+        raise ValueError("min_window must be a positive integer at most window")
     rows = []
     with Path(price_file).open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
@@ -27,8 +36,8 @@ def read_window(price_file: str | Path, prediction_date: str | date, window: int
     rows.sort(key=lambda row: row[0])
     if len({day for day, _ in rows}) != len(rows):
         raise ValueError("price CSV contains duplicate trading dates")
-    if len(rows) < window:
-        raise ValueError(f"insufficient trading history: need {window}, found {len(rows)}")
+    if len(rows) < minimum:
+        raise ValueError(f"insufficient trading history: need {minimum}, found {len(rows)}")
     result = []
     for day, row in rows[-window:]:
         try:

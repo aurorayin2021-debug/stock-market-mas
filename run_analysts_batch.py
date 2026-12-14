@@ -8,10 +8,8 @@ from pathlib import Path
 
 from agents import news_agent, kline_agent
 from dataflows.news_data import load_exported_news
-from dataflows.price_data import read_window
-from dataflows.kline_chart import draw_candlesticks
 from model_client import ModelClient
-from run_analysts import _load_config, _match, _sha, _write_bytes, _write_new
+from run_analysts import _load_config, _match, _prepare_kline, _sha, _write_bytes, _write_new
 
 
 def _prepare(stock, day, role, client, model, data_root, output_root):
@@ -26,9 +24,9 @@ def _prepare(stock, day, role, client, model, data_root, output_root):
         digest = _sha(json.dumps(inputs, ensure_ascii=False).encode("utf-8"))
     else:
         price_path = _match(root / "CMIN-Dataset" / "CMIN-US" / "price" / "raw", stock, directories=False)
-        inputs = [draw_candlesticks(read_window(price_path, day, window=20))]
+        image, content, digest = _prepare_kline(price_path, day)
+        inputs = [content]
         agent = kline_agent
-        digest = _sha(inputs[0])
     metadata = {"role": role, "model": model,
                 "provider_hash": _sha(getattr(client, "base_url", "").encode("utf-8")),
                 "prompt_hash": _sha((agent.PROMPT + "\n" + agent.INSTRUCTION).encode("utf-8")),
@@ -46,10 +44,10 @@ def _prepare(stock, day, role, client, model, data_root, output_root):
     if role == "kline":
         chart = directory / "chart.png"
         if chart.exists():
-            if _sha(chart.read_bytes()) != digest:
+            if _sha(chart.read_bytes()) != _sha(image):
                 raise ValueError("保存的 K 线图与当前输入不一致。")
         else:
-            _write_bytes(chart, inputs[0])
+            _write_bytes(chart, image)
     jobs, skipped = [], 0
     for index, value in enumerate(inputs, 1):
         path = directory / f"{index:04d}.json"

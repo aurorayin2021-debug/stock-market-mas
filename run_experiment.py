@@ -17,9 +17,8 @@ from backtest.evaluation import evaluate_predictions
 from dataflows import market_chart
 from dataflows.dataset import USDataset
 from dataflows.kline_chart import draw_candlesticks
-from dataflows.price_data import read_window
 from model_client import ModelClient, load_config
-from tools import relation_tool
+from tools import kline_tool, relation_tool
 
 ROOT = Path(__file__).resolve().parent
 PLOT_LOCK = Lock()
@@ -75,10 +74,13 @@ def analyze_stock(dataset, previous, day, stock, price_symbol, market, history, 
         analyze("news", title, lambda: news_agent.analyze(title, client=client, model=model), f"{i:04d}.json")
         for i, title in enumerate(headlines, 1)
     ]
-    candles = read_window(dataset.price_root / f"{price_symbol}.csv", day)
+    candles, statistics = kline_tool.get_kline_evidence(dataset.price_root / f"{price_symbol}.csv", day)
     with PLOT_LOCK:
         chart = draw_candlesticks(candles)
-    kline = analyze("kline", digest(chart), lambda: kline_agent.analyze(chart, client=client, model=model))
+    kline = analyze(
+        "kline", [digest(chart), statistics],
+        lambda: kline_agent.analyze(kline_agent.build_chart_input(chart, statistics), client=client, model=model),
+    )
     atomic_write(folder / "kline/chart.png", chart)
     task = {"price_root": dataset.price_root, "stock": price_symbol,
             "prediction_date": day.isoformat(), "estimator": "standard_te"}
@@ -103,7 +105,8 @@ def analyze_stock(dataset, previous, day, stock, price_symbol, market, history, 
 
 def run(dataset, sessions, stocks, output, summary, client, model, workers):
     sources = [Path(module.__file__) for module in (
-        news_agent, kline_agent, relation_agent, market_agent, reflection_agent, manager_agent, relation_tool)]
+        news_agent, kline_agent, relation_agent, market_agent, reflection_agent, manager_agent,
+        kline_tool, relation_tool)]
     sources += [relation_agent.SKILL_PATH, *relation_agent.SKILL_PATH.parent.glob("scripts/*.py"), Path(__file__)]
     run_key = [model, client.base_url, [digest(p.read_bytes()) for p in sorted(sources)],
                [digest(p.read_bytes()) for p in sorted(dataset.prices.values())]]

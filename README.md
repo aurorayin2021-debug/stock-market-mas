@@ -5,7 +5,7 @@
 | Agent | 输入 | 输出 |
 | --- | --- | --- |
 | News | 上一交易日至预测日前一天的去敏新闻标题 | 逐条新闻报告 |
-| K-line | 预测日前 20 个交易日的 OHLCV 图 | 技术分析报告 |
+| K-line | 预测日前 20 个交易日的 OHLCV 图和匿名技术统计 | 技术分析报告 |
 | Relation | 2018–2020 年收益估计的标准转移熵及一日滞后相关，加上最近已知收益率 | 匿名 Top 30 关系表和简短解读 |
 | Market | 预测日前 20 个交易日的 S&P 500 指数走势，以窗口首日为 100 | 市场环境报告 |
 | Reflection | 同一股票最近五个已过去交易日中的有效预测、分析和实际方向 | 历史反思 |
@@ -17,6 +17,7 @@
 
 - `agents/` 保存六个 Agent 及各自的提示词。
 - `skills/stock-relationship/` 保存 Relation 的 `SKILL.md` 和计算脚本。`tools/relation_tool.py` 组装本地价格并返回匿名关系表。
+- `tools/kline_tool.py` 计算窗口内价位、5 日振幅和成交量比较，以及收盘价相对可用均线的距离。
 - `dataflows/` 读取数据、生成图表。`backtest/` 评价方向预测。
 - `run_experiment.py` 是单日或区间实验入口。详细输入路径见 [数据说明](data/README.md)。
 - `run_analysts.py` 和 `run_analysts_batch.py` 用于单独检查 News 和 K-line 的输入与输出。
