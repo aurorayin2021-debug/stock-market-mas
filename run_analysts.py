@@ -8,9 +8,9 @@ import tempfile
 
 from agents import news_agent, kline_agent
 from dataflows.news_data import load_exported_news
-from dataflows.price_data import read_window
 from dataflows.kline_chart import draw_candlesticks
 from model_client import ModelClient
+from tools.kline_tool import get_kline_evidence
 
 
 def _sha(data):
@@ -48,6 +48,14 @@ def _match(root, stock, *, directories):
     return matches[0]
 
 
+def _prepare_kline(price_file, prediction_date):
+    candles, statistics = get_kline_evidence(price_file, prediction_date)
+    image = draw_candlesticks(candles)
+    content = kline_agent.build_chart_input(image, statistics)
+    fingerprint = json.dumps([_sha(image), statistics], sort_keys=True, allow_nan=False)
+    return image, content, _sha(fingerprint.encode("utf-8"))
+
+
 def run(stock, prediction_date, role, *, client, model="deepseek-flash", data_root="data", output_root="outputs/analysts_with_reasons", limit=None):
     """只保存去敏文本和模型返回；真实股票与日期仅作本地定位。"""
     from datetime import date
@@ -67,10 +75,9 @@ def run(stock, prediction_date, role, *, client, model="deepseek-flash", data_ro
         content_digest = _sha(json.dumps(inputs, ensure_ascii=False).encode("utf-8"))
     else:
         prices = _match(root / "CMIN-Dataset" / "CMIN-US" / "price" / "raw", stock, directories=False)
-        image = draw_candlesticks(read_window(prices, day, window=20))
-        inputs = [image]
+        image, content, content_digest = _prepare_kline(prices, day)
+        inputs = [content]
         agent = kline_agent
-        content_digest = _sha(image)
     provider_hash = _sha(getattr(client, "base_url", "").encode("utf-8"))
     metadata = {"role": role, "model": model, "provider_hash": provider_hash,
                 "prompt_hash": _sha((agent.PROMPT + "\n" + agent.INSTRUCTION).encode("utf-8")),
@@ -89,7 +96,7 @@ def run(stock, prediction_date, role, *, client, model="deepseek-flash", data_ro
     if role == "kline":
         chart_path = directory / "chart.png"
         if chart_path.exists():
-            if _sha(chart_path.read_bytes()) != content_digest:
+            if _sha(chart_path.read_bytes()) != _sha(image):
                 raise ValueError("保存的 K 线图与当前输入不一致。")
         else:
             _write_bytes(chart_path, image)
