@@ -1,28 +1,29 @@
 """新闻智能体：逐条分析已去敏的新闻标题。"""
 from model_client import ModelClient
 
-PROMPT = """You are a stock news analyst.
-
-Your task is to analyze a news headline related to Company A and
-prepare a concise report for the manager. Base your analysis on the
-information available in the headline."""
+PROMPT = """You are a stock news analyst. Read one anonymized headline and
+prepare a concise report about Company A for the manager. Base your analysis
+on the headline and make any uncertainty explicit."""
 
 INSTRUCTION = """Analyze the headline from the following aspects:
 
-1. Event: Describe the event and its status, such as whether it has
-   occurred, is planned, or remains uncertain.
+1. Event: State what happened or changed. Include the previous and new values
+   or the comparison period when the headline provides them. Describe the
+   status, such as completed, announced, planned, or unconfirmed.
 
-2. Relevance: Explain how the event relates to Company A.
+2. Relevance: Explain Company A's role. Identify whether it is directly
+   involved, indirectly affected through a specific link, or mentioned in
+   passing. State when the headline leaves the link unclear.
 
-3. Potential implications: Describe the possible implications for
-   Company A and explain the basis for your assessment.
+3. Potential implications: Explain how the event could affect Company A,
+   for example through revenue, costs, demand, or risk. State the direction
+   of the effect when supported and name any condition it depends on.
 
-4. Timing and uncertainty: Describe any information about when the
-   event may occur or how long its effects may last, as well as
-   important uncertainties.
+4. Timing and uncertainty: Report any effective date, timeframe, or expected
+   duration stated in the headline. Identify what remains pending or uncertain.
 
-If the headline does not provide enough information for an aspect,
-state that it is unclear.
+Use figures and timing stated in the headline. If the headline leaves an
+aspect unresolved, say what is unclear.
 
 Output format:
 Event:
