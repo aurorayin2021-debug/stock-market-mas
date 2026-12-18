@@ -13,6 +13,7 @@ class USDataset:
         self.price_root = self.root / "CMIN-Dataset/CMIN-US/price/raw"
         self.news_root = self.root / "US/news"
         self.index_file = self.root / "US/market_index/sp500_2018_2021.csv"
+        self.market_context_file = self.index_file.with_name("market_context_2018_2021.csv")
         price_files = sorted(self.price_root.glob("*.csv"))
         self.prices = {p.stem.casefold(): p for p in price_files}
         news_dirs = [p for p in (self.news_root / "masked").iterdir() if p.is_dir()]

@@ -116,7 +116,7 @@ def run(dataset, sessions, stocks, output, summary, client, model, workers):
         window = [d for _, d in sessions[max(0, i - 5):i]]
         rows = dataset.labels(previous, day, stocks)
         label_file = dataset.root / "US/labels_clean" / f"{day}.csv"
-        market_image = market_chart.draw(market_chart.read_window(dataset.index_file, date_text))
+        market_image = market_chart.draw(market_chart.read_window(dataset.market_context_file, date_text))
         market_folder = output / "_market" / date_text
         market = saved(market_folder / "0001.json", [run_key, digest(market_image)],
                        lambda: market_agent.analyze(market_image, client=client, model=model))
