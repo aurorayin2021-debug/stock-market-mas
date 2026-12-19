@@ -50,7 +50,7 @@ def write_csv(path, rows):
     atomic_write(path, stream.getvalue().encode("utf-8-sig"))
 
 
-def saved(path, signature, call, *, headlines=None):
+def saved(path, signature, call, *, input_record=None):
     fingerprint = digest(json.dumps(signature, ensure_ascii=False, sort_keys=True, allow_nan=False).encode())
     if path.is_file():
         record = json.loads(path.read_text(encoding="utf-8"))
@@ -60,33 +60,49 @@ def saved(path, signature, call, *, headlines=None):
     response = call()
     if not response or isinstance(response, str) and not response.strip():
         raise ValueError(f"Agent 返回空结果：{path}")
-    record = {"signature": fingerprint, "response": response}
-    if headlines is not None:
-        record["headlines"] = headlines
+    record = {"signature": fingerprint, "response": response, **(input_record or {})}
     atomic_write(path, (json.dumps(record, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode())
     return response
 
 
-def analyze_stock(dataset, previous, day, stock, price_symbol, market, history, folder, client, model, run_key):
+def analyze_individual(dataset, previous, day, symbol, output, client, model, run_key, *, require_news):
+    price_file = dataset.prices[symbol]
+    news_folder = dataset.news.get(symbol)
+    folder = output / (news_folder.name if news_folder is not None else price_file.stem) / day.isoformat()
+    headlines = None
+    if news_folder is not None:
+        try:
+            headlines = dataset.headlines(symbol, previous, day)
+        except FileNotFoundError:
+            if require_news:
+                raise
+    news = None
+    if headlines is not None:
+        news = saved(folder / "news/0001.json", [run_key, headlines],
+                     lambda: news_agent.analyze(headlines, client=client, model=model),
+                     input_record={"headlines": headlines})
+
+    candles, statistics = kline_tool.get_kline_evidence(price_file, day)
+    with PLOT_LOCK:
+        chart = draw_candlesticks(candles)
+    kline = saved(folder / "kline/0001.json", [run_key, digest(chart), statistics],
+                  lambda: kline_agent.analyze(kline_agent.build_chart_input(chart, statistics),
+                                              client=client, model=model))
+    atomic_write(folder / "kline/chart.png", chart)
+    return {"news": news, "kline": kline}
+
+
+def analyze_prediction(reports, evidence, peer_reports, history, folder, client, model, run_key):
     def analyze(role, data, call):
         return saved(folder / role / "0001.json", [run_key, data], call)
 
-    headlines = dataset.headlines(stock, previous, day)
-    news = saved(folder / "news/0001.json", [run_key, headlines],
-                 lambda: news_agent.analyze(headlines, client=client, model=model), headlines=headlines)
-    candles, statistics = kline_tool.get_kline_evidence(dataset.price_root / f"{price_symbol}.csv", day)
-    with PLOT_LOCK:
-        chart = draw_candlesticks(candles)
-    kline = analyze(
-        "kline", [digest(chart), statistics],
-        lambda: kline_agent.analyze(kline_agent.build_chart_input(chart, statistics), client=client, model=model),
+    relation = saved(
+        folder / "relation/0001.json", [run_key, evidence, peer_reports],
+        lambda: relation_agent.analyze_with_tool(client=client, model=model, evidence=evidence,
+                                                peer_reports=peer_reports),
+        input_record={"peer_reports": peer_reports},
     )
-    atomic_write(folder / "kline/chart.png", chart)
-    task = {"price_root": dataset.price_root, "stock": price_symbol,
-            "prediction_date": day.isoformat(), "estimator": "standard_te"}
-    relation = analyze("relation", [price_symbol, day.isoformat()],
-                       lambda: relation_agent.analyze_with_tool(task, client=client, model=model))
-    reports = {"news": news, "kline": kline, "relation": relation, "market": market}
+    reports = dict(reports, relation=relation)
     reflection = ""
     if history:
         reflection = analyze("reflection", history,
@@ -96,7 +112,7 @@ def analyze_stock(dataset, previous, day, stock, price_symbol, market, history, 
     def predict():
         response = manager_agent.analyze(manager_inputs, client=client, model=model)
         if len(PREDICTION.findall(response)) != 1:
-            raise ValueError(f"{stock} {day} 的 Manager 没有返回唯一有效的预测。")
+            raise ValueError(f"{folder} 的 Manager 没有返回唯一有效的预测。")
         return response
 
     answer = analyze("manager", manager_inputs, predict)
@@ -122,14 +138,35 @@ def run(dataset, sessions, stocks, output, summary, client, model, workers):
                        lambda: market_agent.analyze(market_image, client=client, model=model))
         atomic_write(market_folder / "chart.png", market_image)
 
+        targets = {row["stock"]: row["price_symbol"].casefold()
+                   for row in rows if row["source_coverage"] == "matched"}
+        relationships = {}
+        if targets:
+            end = dataset.calendar.index(day)
+            start = max(0, end - relation_tool.LOOKBACK_RETURNS - 1)
+            sessions_before = [d.isoformat() for d in dataset.calendar[start:end]]
+            returns = relation_tool.rolling_returns(dataset.closes, sessions_before)
+            relationships = {stock: relation_tool.rank_peers(returns, symbol)
+                             for stock, symbol in targets.items()}
+
         with ThreadPoolExecutor(max_workers=workers) as pool:
+            target_symbols = set(targets.values())
+            peer_symbols = {symbol for _, mapping in relationships.values() for symbol in mapping.values()}
+            analysis_jobs = {
+                symbol: pool.submit(analyze_individual, dataset, previous, day, symbol, output,
+                                    client, model, run_key, require_news=symbol in target_symbols)
+                for symbol in sorted(target_symbols | peer_symbols)
+            }
+            individual = {symbol: job.result() for symbol, job in analysis_jobs.items()}
+
             jobs = {}
-            for row in rows:
-                stock = row["stock"]
-                if row["source_coverage"] == "matched":
-                    prior = [history[(stock, d)] for d in window if (stock, d) in history]
-                    jobs[stock] = pool.submit(analyze_stock, dataset, previous, day, stock, row["price_symbol"],
-                                              market, prior, output / stock / date_text, client, model, run_key)
+            for stock, symbol in targets.items():
+                evidence, mapping = relationships[stock]
+                peer_reports = {alias: individual[peer] for alias, peer in mapping.items()}
+                reports = dict(individual[symbol], market=market)
+                prior = [history[(stock, d)] for d in window if (stock, d) in history]
+                jobs[stock] = pool.submit(analyze_prediction, reports, evidence, peer_reports, prior,
+                                          output / stock / date_text, client, model, run_key)
             answers = {}
             for row in rows:
                 stock, actual = row["stock"], row["direction"]
@@ -164,12 +201,12 @@ def run(dataset, sessions, stocks, output, summary, client, model, workers):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, default=ROOT / "data")
-    parser.add_argument("--start", type=date.fromisoformat, default=date(2021, 2, 2))
-    parser.add_argument("--end", type=date.fromisoformat, default=date(2021, 3, 31))
+    parser.add_argument("--start", type=date.fromisoformat, default=date(2021, 2, 1), help="首个预测日，默认 2021-02-01")
+    parser.add_argument("--end", type=date.fromisoformat, default=date(2021, 2, 28), help="预测区间结束日（含），默认 2021-02-28")
     parser.add_argument("--stocks", nargs="+", help="只运行指定股票，默认使用全部股票")
     parser.add_argument("--workers", type=int, default=8)
-    parser.add_argument("--model", help="服务中的模型名，也可设置 MODEL_NAME")
-    parser.add_argument("--run-id", default="report_agents", help="结果子目录名，续跑用相同名称")
+    parser.add_argument("--model", help="模型名，优先于 MODEL_NAME，未设置时使用 deepseek-flash")
+    parser.add_argument("--run-id", default="us_2021_02_deepseek_flash_top5", help="结果子目录名，续跑用相同名称")
     parser.add_argument("--prepare-only", action="store_true", help="只生成干净参考答案，不调用模型")
     args = parser.parse_args()
     if not 1 <= args.workers <= 32 or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", args.run_id):
@@ -185,9 +222,7 @@ def main():
         print(f"已生成 {len(sessions)} 个交易日的参考答案。")
         return
     load_config(ROOT / ".env")
-    model = args.model or os.getenv("MODEL_NAME")
-    if not model:
-        parser.error("请设置 MODEL_NAME 或提供 --model。")
+    model = args.model or os.getenv("MODEL_NAME") or "deepseek-flash"
     client = ModelClient.from_environment()
     run(dataset, sessions, stocks, ROOT / "outputs/analysts_with_reasons" / args.run_id,
         ROOT / "output_summary" / args.run_id, client, model, args.workers)

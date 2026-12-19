@@ -15,20 +15,24 @@ transfer entropy ranks the peers by historical information about Company A's
 returns beyond its own past returns; the lagged correlation describes the
 direction and strength of the historical linear association; the latest
 pre-prediction return is a separate observation of the peer's recent move.
-Highlight the most informative comparisons and mention gaps that limit them.
+Use the table values when citing numbers. Express transfer entropy in bits.
+Describe close scores as close. Assess how reliably ranks differ only when
+uncertainty estimates are supplied.
 
-When peer news and technical reports are available, highlight shared
+Use the available peer news and technical reports to highlight shared
 developments, meaningful differences, or a significant event specific to
 one peer. Connect news to a price move when the reported timing and evidence
 support that reading. Refer to the peer aliases and include headline IDs when
 they help trace a key fact. Within each peer report, Company A refers to the
-peer identified by that report's heading.
+peer identified by that report's heading. Treat unavailable reports as
+gaps in the evidence.
 
 Describe any specific link to the target Company A that the evidence
 supports. Note when that link is weak, mixed, or unclear. The Manager will
 weigh these observations alongside the target's own reports and the market
-context. The relationship table accompanies your brief; use peer aliases
-to point the Manager to its relevant rows.
+context. The relationship table accompanies your brief. Keep the brief
+focused on developments and links to Company A, citing individual values
+when they help explain a specific observation.
 
 Output:
 Peer evidence: Summarize the most relevant developments or recent moves,
@@ -54,18 +58,16 @@ def analyze(relation_evidence, *, client: ModelClient, model: str) -> dict:
     return {"relations": relation_evidence, "analysis": summary}
 
 
-def analyze_with_tool(task, *, client: ModelClient, model: str) -> dict:
-    """由模型发起工具调用；真实代码与日期只交给本地工具，不发给模型。
-
-    task 需含 price_root、stock、prediction_date；estimator 使用标准转移熵方法。
-    """
-    if not isinstance(task, dict):
-        raise TypeError("关联分析需要本地任务配置。")
-    required = ("price_root", "stock", "prediction_date", "estimator")
-    if any(not task.get(key) for key in required):
-        raise ValueError("关联分析缺少行情目录、股票、预测日或已确认的计算方式。")
-    if task["estimator"] != "standard_te":
-        raise ValueError("关联计算仅支持标准转移熵 standard_te。")
+def analyze_with_tool(task=None, *, client: ModelClient, model: str, evidence=None, peer_reports=None) -> dict:
+    """工具调用返回匿名关系表和关联股简报，支持预先计算关系表。"""
+    if evidence is None:
+        if not isinstance(task, dict):
+            raise TypeError("关联分析需要本地任务配置或已计算的匿名关系表。")
+        required = ("price_root", "stock", "prediction_date", "estimator")
+        if any(not task.get(key) for key in required):
+            raise ValueError("关联分析缺少行情目录、股票、预测日或已确认的计算方式。")
+        if task["estimator"] != "standard_te":
+            raise ValueError("关联计算仅支持标准转移熵 standard_te。")
     skill = _skill_instructions()
     messages = [
         {"role": "system", "content": PROMPT + "\n\n" + skill},
@@ -82,12 +84,14 @@ def analyze_with_tool(task, *, client: ModelClient, model: str) -> dict:
         raise ValueError("工具调用参数格式错误。") from error
     if arguments != {} or not isinstance(call.get("id"), str) or not call["id"]:
         raise ValueError("关联工具不接收模型提供的参数，且需要有效调用 ID。")
-    evidence = get_relation_evidence(
-        task["price_root"], task["stock"], task["prediction_date"],
-        estimator=task["estimator"],
-    )
+    if evidence is None:
+        evidence = get_relation_evidence(
+            task["price_root"], task["stock"], task["prediction_date"],
+            estimator=task["estimator"],
+        )
+    tool_result = dict(evidence, peer_reports=peer_reports) if peer_reports is not None else evidence
     messages.append(turn)
-    messages.append({"role": "tool", "tool_call_id": call["id"], "content": text_content(evidence)})
+    messages.append({"role": "tool", "tool_call_id": call["id"], "content": text_content(tool_result)})
     final = client.chat(model=model, messages=messages, tools=[TOOL], tool_choice="none")
     summary = final.get("content")
     if not isinstance(summary, str) or not summary.strip():
