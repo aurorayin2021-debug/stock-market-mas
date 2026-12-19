@@ -1,4 +1,4 @@
-"""并发运行新闻与 K 线分析：统一限流，逐条保存，支持续跑。"""
+"""并发运行新闻与 K 线分析，按股票和预测窗口保存报告，支持续跑。"""
 import argparse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import date, datetime, timezone
@@ -7,9 +7,8 @@ import re
 from pathlib import Path
 
 from agents import news_agent, kline_agent
-from dataflows.news_data import load_exported_news
 from model_client import ModelClient
-from run_analysts import _load_config, _match, _prepare_kline, _sha, _write_bytes, _write_new
+from run_analysts import _load_config, _match, _prepare_kline, _prepare_news, _sha, _write_bytes, _write_new
 
 
 def _prepare(stock, day, role, client, model, data_root, output_root):
@@ -17,11 +16,9 @@ def _prepare(stock, day, role, client, model, data_root, output_root):
         raise ValueError("股票代码必须是单个文件名。")
     root = Path(data_root)
     if role == "news":
-        news_root = root / "US" / "news"
-        stock_dir = _match(news_root / "masked", stock, directories=True)
-        inputs = load_exported_news(news_root, stock_dir.name, day)
+        inputs = [_prepare_news(root, stock, day)]
         agent = news_agent
-        digest = _sha(json.dumps(inputs, ensure_ascii=False).encode("utf-8"))
+        digest = _sha(json.dumps(inputs[0], ensure_ascii=False).encode("utf-8"))
     else:
         price_path = _match(root / "CMIN-Dataset" / "CMIN-US" / "price" / "raw", stock, directories=False)
         image, content, digest = _prepare_kline(price_path, day)
@@ -55,7 +52,7 @@ def _prepare(stock, day, role, client, model, data_root, output_root):
             existing = json.loads(path.read_text(encoding="utf-8"))
             if existing.get("index") != index or not isinstance(existing.get("response"), str) or not existing["response"].strip():
                 raise ValueError(f"已有结果文件无效：{path}")
-            if role == "news" and existing.get("text") != value:
+            if role == "news" and existing.get("headlines") != value:
                 raise ValueError(f"已有结果与新闻标题不一致：{path}")
             skipped += 1
         else:
@@ -108,7 +105,7 @@ def _execute(job, client, model, start_at=None, stop_at=None):
         raise ValueError("模型未返回有效文本。")
     result = {"index": index, "response": response}
     if role == "news":
-        result["text"] = value
+        result["headlines"] = value
     _write_new(path, result)
     return {"stock": stock, "role": role, "index": index}
 

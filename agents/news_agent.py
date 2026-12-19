@@ -1,55 +1,55 @@
-"""新闻智能体：逐条分析已去敏的新闻标题。"""
-from model_client import ModelClient
+"""新闻智能体：为同一只股票的整个预测窗口生成一份简报。"""
+from model_client import ModelClient, text_content
 
-PROMPT = """You are a stock news analyst. Read one anonymized headline and
-prepare a concise report about Company A for the manager. Base your analysis
-on the headline and make any uncertainty explicit."""
+PROMPT = """You are the stock news analyst for Company A. Read the anonymized
+headlines available in the prediction window and prepare one event-based
+briefing for the Manager. Ground the briefing in the supplied headlines and
+keep the entities anonymous."""
 
-INSTRUCTION = """Analyze the headline from the following aspects:
+INSTRUCTION = """Review the full headline set before writing. Group coverage
+of the same event, and order the events by their relevance to Company A and
+the potential significance of what changed. Give a material development its
+own entry when it changes how the Manager should read the rest of the news,
+even if it appears in only one headline.
 
-1. Event: State what happened or changed. Include the previous and new values
-   or the comparison period when the headline provides them. Describe the
-   status, such as completed, announced, planned, or unconfirmed.
+Within each event, preserve consequential details when supplied, such as a
+previous and revised figure, a comparison period, a change in guidance, the
+timing of an announcement or its effective date, or a condition that affects
+the outcome. Keep follow-up developments, corrections, and conflicting
+accounts visible. Treat repeated coverage as one event.
 
-2. Relevance: Explain Company A's role. Identify whether it is directly
-   involved, indirectly affected through a specific link, or mentioned in
-   passing. State when the headline leaves the link unclear.
+Explain Company A's role and how the event might affect it. Separate what the
+headlines report from your interpretation, and indicate when the link,
+direction, or timing is unclear. Interpret other anonymous labels within
+their own headline context unless the supplied evidence establishes a connection.
 
-3. Potential implications: Explain how the event could affect Company A,
-   for example through revenue, costs, demand, or risk. State the direction
-   of the effect when supported and name any condition it depends on.
+Cite the headline IDs that support each event and any consequential update,
+for example [H042]. If the window contains no material Company A news,
+state that briefly.
 
-4. Timing and uncertainty: Report any effective date, timeframe, or expected
-   duration stated in the headline. Identify what remains pending or uncertain.
-
-Use figures and timing stated in the headline. If the headline leaves an
-aspect unresolved, say what is unclear.
-
-Output format:
-Event:
-Relevance:
-Potential implications:
-Timing and uncertainty:"""
+Output:
+Overview: A short summary of the developments most relevant to Company A.
+Key events: For each event, give the reported facts and headline IDs,
+Company A's role, and potential implications. Include timing or uncertainty
+where it affects interpretation."""
 
 
-def analyze(news, *, client: ModelClient, model: str):
-    """逐条调用模型；只发送去敏标题，不发送内部标的和真实日期。
-
-    兼容单条文本输入并返回文本；输入列表时，返回与输入顺序一致的原始响应列表。
-    列表元素可为文本或含 text 的 masked 记录。调用方负责确保传入的是已去敏标题。
-    """
+def analyze(news, *, client: ModelClient, model: str) -> str:
+    """一次发送窗口内全部去敏标题并返回一份报告。标题编号按输入顺序生成。"""
     if news is None:
         raise ValueError("新闻输入尚未提供。")
-    single = isinstance(news, str)
-    items = [news] if single else news
+    items = [news] if isinstance(news, str) else news
     if not isinstance(items, list):
         raise TypeError("新闻应为单条文本或标题列表。")
+    if not items:
+        return "Overview: No headlines were available in the prediction window.\n\nKey events: None."
 
-    responses = []
-    for item in items:
+    headlines = {}
+    for number, item in enumerate(items, 1):
         headline = item.get("text") if isinstance(item, dict) else item
         if not isinstance(headline, str) or not headline.strip():
-            raise ValueError("新闻标题必须是非空文本。")
-        content = f"{INSTRUCTION}\n\n[Stock]: Company A\n[News]: {headline}\n[Publication time]: Before the prediction day"
-        responses.append(client.complete(model=model, prompt=PROMPT, content=content))
-    return responses[0] if single else responses
+            raise ValueError("去敏标题必须是非空文本。")
+        headlines[f"H{number:03d}"] = headline
+
+    content = f"{INSTRUCTION}\n\n[Stock]: Company A\n[Headlines]: {text_content(headlines)}"
+    return client.complete(model=model, prompt=PROMPT, content=content)

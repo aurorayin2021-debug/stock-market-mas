@@ -50,7 +50,7 @@ def write_csv(path, rows):
     atomic_write(path, stream.getvalue().encode("utf-8-sig"))
 
 
-def saved(path, signature, call):
+def saved(path, signature, call, *, headlines=None):
     fingerprint = digest(json.dumps(signature, ensure_ascii=False, sort_keys=True, allow_nan=False).encode())
     if path.is_file():
         record = json.loads(path.read_text(encoding="utf-8"))
@@ -61,19 +61,19 @@ def saved(path, signature, call):
     if not response or isinstance(response, str) and not response.strip():
         raise ValueError(f"Agent 返回空结果：{path}")
     record = {"signature": fingerprint, "response": response}
+    if headlines is not None:
+        record["headlines"] = headlines
     atomic_write(path, (json.dumps(record, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode())
     return response
 
 
 def analyze_stock(dataset, previous, day, stock, price_symbol, market, history, folder, client, model, run_key):
-    def analyze(role, data, call, filename="0001.json"):
-        return saved(folder / role / filename, [run_key, data], call)
+    def analyze(role, data, call):
+        return saved(folder / role / "0001.json", [run_key, data], call)
 
     headlines = dataset.headlines(stock, previous, day)
-    news = [
-        analyze("news", title, lambda: news_agent.analyze(title, client=client, model=model), f"{i:04d}.json")
-        for i, title in enumerate(headlines, 1)
-    ]
+    news = saved(folder / "news/0001.json", [run_key, headlines],
+                 lambda: news_agent.analyze(headlines, client=client, model=model), headlines=headlines)
     candles, statistics = kline_tool.get_kline_evidence(dataset.price_root / f"{price_symbol}.csv", day)
     with PLOT_LOCK:
         chart = draw_candlesticks(candles)
@@ -145,7 +145,7 @@ def run(dataset, sessions, stocks, output, summary, client, model, workers):
                 row.update(prediction=prediction, prediction_reason=reason.group(1).strip() if reason else "",
                            prediction_status=status, comparison=(
                                ("correct" if prediction == actual else "incorrect") if status == "evaluated" else ""),
-                           news_agent_output=json.dumps(reports["news"], ensure_ascii=False),
+                           news_agent_output=reports["news"],
                            kline_agent_output=reports["kline"],
                            relation_agent_output=json.dumps(reports["relation"], ensure_ascii=False),
                            market_agent_output=market, reflection_agent_output=reflection, manager_agent_output=answer)

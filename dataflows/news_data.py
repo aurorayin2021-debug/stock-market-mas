@@ -68,6 +68,15 @@ def load_news(news_root, stock, prediction_date, *, require_complete=True):
     return [row['text'] for row in sorted(rows, key=lambda row: row['source_line'])]
 
 
+def load_exported_news_window(news_root, stock, previous, prediction):
+    """按自然日读取上一交易日至预测日前一天的新闻。"""
+    return [
+        headline
+        for offset in range(1, (prediction - previous).days + 1)
+        for headline in load_exported_news(news_root, stock, (previous + timedelta(days=offset)).isoformat())
+    ]
+
+
 def load_exported_news(news_root, stock, prediction_date):
     """读取 data/US/news 下前一自然日的 JSONL，仅返回标题。
 

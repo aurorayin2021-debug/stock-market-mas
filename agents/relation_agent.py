@@ -5,14 +5,37 @@ import json
 from model_client import ModelClient, text_content
 from tools.relation_tool import TOOL, get_relation_evidence
 
-PROMPT = """As a stock relationship analyst, you are a helpful and accurate assistant. Your task is to analyze the historical relationships between the given stock and related stocks, as well as the recent returns of those related stocks."""
+PROMPT = """You are the stock relationship analyst for Company A. Prepare a
+concise briefing for the Manager on the historical relationships and recent
+evidence from the selected peers. Base the briefing on the evidence supplied
+and refer to stocks by their anonymous labels."""
 
-INSTRUCTION = """Please provide one or two concise sentences explaining the relationship evidence for Company A. Consider the selected stocks' historical lagged correlations and their recent returns, including missing values when relevant. The relationship score and ranking do not indicate positive or negative direction; use the sign of the lagged correlation when describing historical association.
+INSTRUCTION = """Use the relationship table to distinguish three things:
+transfer entropy ranks the peers by historical information about Company A's
+returns beyond its own past returns; the lagged correlation describes the
+direction and strength of the historical linear association; the latest
+pre-prediction return is a separate observation of the peer's recent move.
+Highlight the most informative comparisons and mention gaps that limit them.
 
-Use only the provided evidence. Do not invent details or guess the identities of the stocks or dates. Historical relationships do not establish causation or guarantee future effects. Do not predict Company A's price direction or provide step-by-step reasoning.
+When peer news and technical reports are available, highlight shared
+developments, meaningful differences, or a significant event specific to
+one peer. Connect news to a price move when the reported timing and evidence
+support that reading. Refer to the peer aliases and include headline IDs when
+they help trace a key fact. Within each peer report, Company A refers to the
+peer identified by that report's heading.
 
-The relationship table is provided separately by the tool; do not repeat or modify it. Use the following format for your explanation:
-Reason: <one or two concise sentences>"""
+Describe any specific link to the target Company A that the evidence
+supports. Note when that link is weak, mixed, or unclear. The Manager will
+weigh these observations alongside the target's own reports and the market
+context. The relationship table accompanies your brief; use peer aliases
+to point the Manager to its relevant rows.
+
+Output:
+Peer evidence: Summarize the most relevant developments or recent moves,
+including the historical relationships that help interpret them.
+Links to Company A: Explain any supported connection to the target and
+the uncertainties that matter for interpreting it."""
+
 
 SKILL_PATH = Path(__file__).resolve().parent.parent / "skills" / "stock-relationship" / "SKILL.md"
 

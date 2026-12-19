@@ -1,5 +1,6 @@
-"""单独运行新闻或 K 线 Agent，逐项保存并支持断点续跑。"""
+"""单独运行新闻或 K 线 Agent，每个预测窗口保存一份报告。"""
 import argparse
+from datetime import date
 import hashlib
 import json
 import os
@@ -7,7 +8,8 @@ from pathlib import Path
 import tempfile
 
 from agents import news_agent, kline_agent
-from dataflows.news_data import load_exported_news
+from dataflows.dataset import read_us_calendar
+from dataflows.news_data import load_exported_news_window
 from dataflows.kline_chart import draw_candlesticks
 from model_client import ModelClient
 from tools.kline_tool import get_kline_evidence
@@ -48,6 +50,17 @@ def _match(root, stock, *, directories):
     return matches[0]
 
 
+def _prepare_news(root, stock, day):
+    news_root = root / "US" / "news"
+    directory = _match(news_root / "masked", stock, directories=True)
+    calendar = read_us_calendar(root)
+    prediction = date.fromisoformat(day)
+    if prediction not in calendar[1:]:
+        raise ValueError("预测日须为有上一交易日记录的交易日。")
+    previous = calendar[calendar.index(prediction) - 1]
+    return load_exported_news_window(news_root, directory.name, previous, prediction)
+
+
 def _prepare_kline(price_file, prediction_date):
     candles, statistics = get_kline_evidence(price_file, prediction_date)
     image = draw_candlesticks(candles)
@@ -58,7 +71,6 @@ def _prepare_kline(price_file, prediction_date):
 
 def run(stock, prediction_date, role, *, client, model="deepseek-flash", data_root="data", output_root="outputs/analysts_with_reasons", limit=None):
     """只保存去敏文本和模型返回；真实股票与日期仅作本地定位。"""
-    from datetime import date
     day = date.fromisoformat(prediction_date).isoformat()
     if not isinstance(stock, str) or not stock or Path(stock).name != stock or stock in (".", "..") or any(c in stock for c in "/\\:"):
         raise ValueError("股票代码必须是单个文件名。")
@@ -68,11 +80,10 @@ def run(stock, prediction_date, role, *, client, model="deepseek-flash", data_ro
         raise ValueError("limit 必须是正整数。")
     root = Path(data_root)
     if role == "news":
-        newsroot = root / "US" / "news"
-        directory = _match(newsroot / "masked", stock, directories=True)
-        inputs = load_exported_news(newsroot, directory.name, day)
+        headlines = _prepare_news(root, stock, day)
+        inputs = [headlines[:limit]]
         agent = news_agent
-        content_digest = _sha(json.dumps(inputs, ensure_ascii=False).encode("utf-8"))
+        content_digest = _sha(json.dumps(inputs[0], ensure_ascii=False).encode("utf-8"))
     else:
         prices = _match(root / "CMIN-Dataset" / "CMIN-US" / "price" / "raw", stock, directories=False)
         image, content, content_digest = _prepare_kline(prices, day)
@@ -100,27 +111,28 @@ def run(stock, prediction_date, role, *, client, model="deepseek-flash", data_ro
                 raise ValueError("保存的 K 线图与当前输入不一致。")
         else:
             _write_bytes(chart_path, image)
-    stop = len(inputs) if limit is None else min(limit, len(inputs))
     saved = skipped = 0
-    for index in range(stop):
+    for index, value in enumerate(inputs):
         path = directory / f"{index + 1:04d}.json"
         if path.exists():
             existing = json.loads(path.read_text(encoding="utf-8"))
             if existing.get("index") != index + 1 or not isinstance(existing.get("response"), str) or not existing["response"].strip():
                 raise ValueError(f"已有结果文件无效：{path}")
-            if role == "news" and existing.get("text") != inputs[index]:
+            if role == "news" and existing.get("headlines") != value:
                 raise ValueError(f"已有结果与新闻标题不一致：{path}")
             skipped += 1
             continue
-        response = agent.analyze(inputs[index], client=client, model=model)
+        response = agent.analyze(value, client=client, model=model)
         if not isinstance(response, str) or not response.strip():
             raise ValueError("模型未返回有效文本，未保存该结果。")
         result = {"index": index + 1, "response": response}
         if role == "news":
-            result["text"] = inputs[index]
+            result["headlines"] = value
         _write_new(path, result)
         saved += 1
-    return {"directory": str(directory), "total": len(inputs), "processed_limit": stop, "saved": saved, "skipped": skipped}
+    total = len(headlines) if role == "news" else len(inputs)
+    processed = len(inputs[0]) if role == "news" else len(inputs)
+    return {"directory": str(directory), "total": total, "processed_limit": processed, "saved": saved, "skipped": skipped}
 
 
 def _load_config():
@@ -144,7 +156,7 @@ def main():
     parser.add_argument("--model", default="deepseek-flash")
     parser.add_argument("--data-root", default="data")
     parser.add_argument("--output-root", default="outputs/analysts_with_reasons")
-    parser.add_argument("--limit", type=int, help="最多处理前 N 条新闻（可稍后继续）")
+    parser.add_argument("--limit", type=int, help="仅用前 N 条新闻生成试跑简报")
     args = parser.parse_args()
     _load_config()
     client = ModelClient.from_environment()

@@ -9,25 +9,33 @@ will rise or fall relative to the previous trading day's close."""
 
 INSTRUCTION = """Consider the information provided by the team:
 
-1. News analyst: Consider the reported events, their relevance and
-   potential implications for Company A, and any uncertainties.
+1. News analyst: Read the prediction-window briefing for Company A.
+   Consider the key reported facts, follow-up developments, and uncertainty
+   about their implications.
 
 2. Technical analyst: Consider the reported price trend, recent price
    action, key price areas, volume observations, and uncertainties.
 
-3. Relationship analyst: Consider the relationship table and analysis,
-   including the historical transfer entropy rankings, lagged correlations,
-   and recent returns of related stocks.
+3. Relationship analyst: Read the relationship table for historical
+   transfer entropy rankings, lagged correlations, and recent peer returns.
+   Use the accompanying brief to understand what the peer evidence shows and
+   which links to Company A it supports. Weigh those links alongside Company A's
+   own news and technical reports and the broader market context.
 
-4. Market analyst: Consider the market index report as context for the
-   individual stock.
+4. Market analyst: Use the market conditions report to put Company A's
+   signals in context. Consider the broad equity trend (S&P 500), equity
+   volatility expectations (VIX), and changes in the 10-year U.S. Treasury
+   yield. Where relevant, use the report's account of how those signals moved
+   together or diverged to interpret the evidence for Company A.
 
-5. Reflection analyst: Consider observations from previous completed
-   predictions as historical context.
+5. Reflection analyst: Consider any question or comparison that helps
+   interpret the current analyst reports.
 
-Synthesize the available information and explain the main basis for
-your judgment, including any relevant agreement, disagreement, or
-uncertainty across the reports.
+In your reason, identify the specific evidence that most influenced your
+next-trading-day prediction for Company A. If material signals conflict,
+briefly explain which evidence carried more weight and why. Note any
+uncertainty that matters for the prediction. Use headline IDs or peer aliases
+from the reports when they help trace a key point.
 
 If the available evidence is insufficient to support a judgment,
 output INSUFFICIENT; otherwise output UP or DOWN.

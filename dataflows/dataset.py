@@ -1,10 +1,21 @@
 """Resolve local US experiment inputs and derive direction labels from OHLCV."""
 import csv
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from dataflows.news_data import load_exported_news
+from dataflows.news_data import load_exported_news_window
+
+
+US_MARKET_INDEX = Path("US/market_index/sp500_2018_2021.csv")
+
+
+def read_us_calendar(root):
+    with (Path(root) / US_MARKET_INDEX).open(encoding="utf-8-sig", newline="") as stream:
+        calendar = sorted(date.fromisoformat(row["date"]) for row in csv.DictReader(stream))
+    if len(calendar) < 2 or len(calendar) != len(set(calendar)):
+        raise ValueError("市场指数日历不足两个交易日或存在重复日期。")
+    return calendar
 
 
 class USDataset:
@@ -12,7 +23,7 @@ class USDataset:
         self.root = Path(root)
         self.price_root = self.root / "CMIN-Dataset/CMIN-US/price/raw"
         self.news_root = self.root / "US/news"
-        self.index_file = self.root / "US/market_index/sp500_2018_2021.csv"
+        self.index_file = self.root / US_MARKET_INDEX
         self.market_context_file = self.index_file.with_name("market_context_2018_2021.csv")
         price_files = sorted(self.price_root.glob("*.csv"))
         self.prices = {p.stem.casefold(): p for p in price_files}
@@ -22,10 +33,7 @@ class USDataset:
             raise ValueError("缺少 CMIN-US 行情或去敏新闻。")
         if len(self.prices) != len(price_files) or len(self.news) != len(news_dirs):
             raise ValueError("行情或新闻股票代码存在仅大小写不同的重复项。")
-        with self.index_file.open(encoding="utf-8-sig", newline="") as stream:
-            self.calendar = sorted(date.fromisoformat(r["date"]) for r in csv.DictReader(stream))
-        if len(self.calendar) < 2 or len(self.calendar) != len(set(self.calendar)):
-            raise ValueError("市场指数日历不足两个交易日或存在重复日期。")
+        self.calendar = read_us_calendar(self.root)
         self.closes = {}
         for key, path in self.prices.items():
             with path.open(encoding="utf-8-sig", newline="") as stream:
@@ -39,11 +47,7 @@ class USDataset:
 
     def headlines(self, stock, previous, current):
         folder = self.news[stock.casefold()].name
-        return [
-            headline
-            for offset in range(1, (current - previous).days + 1)
-            for headline in load_exported_news(self.news_root, folder, (previous + timedelta(days=offset)).isoformat())
-        ]
+        return load_exported_news_window(self.news_root, folder, previous, current)
 
     def labels(self, previous, current, stocks=None):
         universe = sorted(self.news.keys() | self.prices.keys())
